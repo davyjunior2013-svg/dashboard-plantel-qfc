@@ -163,7 +163,7 @@ pInicio = function () {
     const html = cartaoProg(progParaInicio()); if (!html) return;
     const box = document.createElement('div'); box.innerHTML = html;
     const el = box.firstElementChild, topo = document.querySelector('#main .top');
-    topo ? topo.after(el) : $('#main').prepend(el);
+    const ag = document.querySelector('#main .ag-ini'); ag ? ag.after(el) : topo ? topo.after(el) : $('#main').prepend(el);
     ligarProg(el);
   };
   if (S.prog) pintar(); else carregarProg().then(pintar);
@@ -171,7 +171,7 @@ pInicio = function () {
 
 const _pCalendarioProg = pCalendario;
 pCalendario = function () {
-  _pCalendarioProg();
+  _pCalendarioProg(); if (S.calVis === 'mes') return;
   const pintar = () => {
     if (S.page !== 'calendario') return;
     const bar = document.querySelector('#main .weekbar'); if (!bar) return;

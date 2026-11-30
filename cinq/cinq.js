@@ -326,6 +326,46 @@ function ir(p) {
 
 const topo = (eyebrow, titulo, sub, acoes = '') => `<div class="top"><div><div class="eyebrow">${esc(eyebrow)}</div><h1>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div><div class="row">${acoes}</div></div>`;
 
+/* ---------- agenda: categoria do dia (cores da programação da comissão) ---------- */
+const JOGO_T = ['Amistoso', 'Jogo'];
+const AG_CAT = { um: '1 período', dois: '2 períodos (manhã e tarde)', jogo: 'Jogo', folga: 'Folga' };
+const sesDia = d => S.sessoes.filter(s => s.data === d).sort(ordSes);
+function catDia(d) {
+  const ss = sesDia(d); if (!ss.length) return '';
+  if (ss.some(s => JOGO_T.includes(s.tipo))) return 'jogo';
+  const ativ = ss.filter(s => s.tipo !== 'Folga'); if (!ativ.length) return 'folga';
+  return new Set(ativ.map(s => s.turno)).size >= 2 || ativ.length >= 2 ? 'dois' : 'um';
+}
+const jogoNome = s => s.adversario && !/^a definir$/i.test(s.adversario) ? s.adversario : (s.titulo || s.tipo);
+const DIA_LONGO = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const diaSem = d => DIA_LONGO[parse(d).getDay()];
+// bloco de folga que contém o dia d: início, fim, nº de dias e data de volta (próximo dia com atividade)
+function blocoFolga(d) {
+  if (catDia(d) !== 'folga') return null;
+  let i = d, f = d; while (catDia(addDays(i, -1)) === 'folga') i = addDays(i, -1); while (catDia(addDays(f, 1)) === 'folga') f = addDays(f, 1);
+  let v = addDays(f, 1), k = 0; while (!['um', 'dois', 'jogo'].includes(catDia(v)) && k++ < 21) v = addDays(v, 1);
+  return { ini: i, fim: f, n: Math.round((parse(f) - parse(i)) / 864e5) + 1, volta: k <= 21 ? v : null };
+}
+function proxFolga(h) { for (let k = 0, d = h; k < 60; k++, d = addDays(d, 1)) if (catDia(d) === 'folga') return blocoFolga(d); return null; }
+const proxJogo = h => S.sessoes.filter(s => JOGO_T.includes(s.tipo) && s.data >= h).sort(ordSes)[0];
+const agLegenda = () => `<div class="ag-leg">${Object.entries(AG_CAT).map(([k, l]) => `<span><i class="ag-c-${k}"></i>${l}</span>`).join('')}</div>`;
+function cardJogo(j, h) {
+  if (!j) return '';
+  const n = Math.round((parse(j.data) - parse(h)) / 864e5), perto = n <= 7;
+  const quando = n === 0 ? 'É hoje!' : n === 1 ? 'Amanhã' : `Faltam ${n} dias`;
+  const info = [`${diaSem(j.data)}, ${fmt(j.data)}`, j.hora ? String(j.hora).slice(0, 5).replace(':', 'h') : 'horário a definir', j.local].filter(Boolean).join(' · ');
+  return `<div class="ag-jogo${perto ? ' perto' : ''}" data-ses="${j.id}"><div class="ag-jl"><span class="ag-tag">${perto ? 'JOGO NESTA SEMANA' : 'PRÓXIMO JOGO'} · ${esc(j.tipo)}</span>
+    <b>${esc(j.titulo && j.adversario ? j.titulo : 'QFC x ' + jogoNome(j))}</b><span>${esc(info)}</span></div>
+    <div class="ag-jr"><b>${quando}</b>${n > 0 ? `<span>MD-${n}</span>` : '<span>MD</span>'}</div></div>`;
+}
+function faixaSemana(h) {
+  const ini = segunda(h);
+  return `<div class="panel ag-sem"><div class="ag-semh"><h2>Esta semana <small class="m">${fmt(ini)} a ${fmt(addDays(ini, 6))}</small></h2>${agLegenda()}</div><div class="ag-dias">${[...Array(7)].map((_, i) => { const d = addDays(ini, i), c = catDia(d), ss = sesDia(d), j = ss.find(s => JOGO_T.includes(s.tipo));
+    const txt = c === 'jogo' ? 'x ' + jogoNome(j) : c === 'folga' ? 'Folga' : c === 'dois' ? 'Manhã + Tarde' : c === 'um' ? (ss[0].titulo || ss[0].tipo) : '—';
+    const hr = c === 'jogo' ? (j.hora ? String(j.hora).slice(0, 5).replace(':', 'h') : 'a definir') : c === 'um' ? horaTxt(ss[0]) : '';
+    return `<div class="ag-d ag-c-${c || 'vazio'}${d === h ? ' hoje' : ''}"${ss[0] ? ` data-ses="${(j || ss[0]).id}"` : ''}><span class="ag-dn">${DIAS[i]} <em>${fmt(d)}</em></span><b>${esc(txt)}</b>${hr ? `<small>${esc(hr)}</small>` : ''}</div>`; }).join('')}</div></div>`;
+}
+
 /* ---------- Início ---------- */
 function pInicio() {
   const h = hoje(), ini = segunda(h), fim = addDays(ini, 6);
@@ -335,13 +375,15 @@ function pInicio() {
   const hojeS = S.sessoes.filter(s => s.data === h).sort(ordSes);
   const diasPre = Math.round((parse(INICIO_PRETEMPORADA) - parse(h)) / 864e5);
   const micro = S.micros.find(m => m.inicio <= h && m.fim >= h);
-  const amistosos = S.sessoes.filter(s => s.tipo === 'Amistoso' && s.data >= h).length;
+  const cats = [...Array(7)].map((_, i) => catDia(addDays(ini, i))), nT = semana.filter(s => !JOGO_T.includes(s.tipo)).length, nJ = cats.filter(c => c === 'jogo').length, nF = cats.filter(c => c === 'folga').length;
+  const pj = proxJogo(h), pf = proxFolga(h), dS = d => `${DIA_LONGO[parse(d).getDay()].slice(0, 3).toLowerCase()} ${fmt(d)}`;
   $('#main').innerHTML = topo('CINQ · Painel Geral', `Olá, ${S.perfil.nome}`, fmtLong(h).replace(/^./, c => c.toUpperCase())) + `
+  <div class="ag-ini">${cardJogo(pj, h)}${faixaSemana(h)}</div>
   <div class="cards">
     <div class="card hl"><div class="l">${diasPre > 0 ? 'Início da pré-temporada' : 'Pré-temporada'}</div><div class="v">${diasPre > 0 ? `${diasPre} dia${diasPre > 1 ? 's' : ''}` : `Dia ${1 - diasPre}`}</div><div class="s">${diasPre > 0 ? 'Começa em ' + fmt(INICIO_PRETEMPORADA) : micro ? esc(micro.nome) : 'Em andamento'}</div></div>
     <div class="card"><div class="l">Atletas no elenco</div><div class="v">${ativos.length}</div><div class="s">${ativos.filter(a => a.status === 'Titular').length} titulares</div></div>
-    <div class="card"><div class="l">Sessões nesta semana</div><div class="v">${semana.length}</div><div class="s">${fmt(ini)} a ${fmt(fim)}</div></div>
-    <div class="card"><div class="l">Próximos amistosos</div><div class="v">${amistosos}</div><div class="s">agendados no calendário</div></div>
+    <div class="card"><div class="l">Nesta semana</div><div class="v ag-v">${nT} treino${nT === 1 ? '' : 's'}</div><div class="s">${nJ} jogo${nJ === 1 ? '' : 's'} · ${nF} folga${nF === 1 ? '' : 's'} · ${fmt(ini)} a ${fmt(fim)}</div></div>
+    <div class="card ag-cf"><div class="l">Próxima folga</div><div class="v ag-v">${pf ? (pf.ini === h ? 'Hoje' : pf.n > 1 ? `${pf.n} dias` : dS(pf.ini)) : '—'}</div><div class="s">${pf ? `${pf.n > 1 ? `${dS(pf.ini)} a ${dS(pf.fim)}` : DIA_LONGO[parse(pf.ini).getDay()]}${pf.volta ? ` · volta ${dS(pf.volta)}` : ''}` : 'nenhuma no calendário'}</div></div>
   </div>
   <div class="grid2">
     <div class="panel"><h2>Atletas por posição</h2>${barrasPosicao(ativos)}</div>
@@ -362,6 +404,7 @@ const cardSessaoLinha = s => `<div class="ses" data-ses="${s.id}" style="margin-
 /* ---------- Calendário ---------- */
 function pCalendario() {
   if (!S.semana) S.semana = segunda(hoje() < INICIO_PRETEMPORADA ? INICIO_PRETEMPORADA : hoje());
+  if (S.calVis === 'mes') return pCalMes();
   const ini = S.semana, fim = addDays(ini, 6), h = hoje();
   const micro = S.micros.find(m => m.inicio <= fim && m.fim >= ini);
   const dias = [...Array(7)].map((_, i) => addDays(ini, i));
@@ -369,23 +412,55 @@ function pCalendario() {
     `<button class="btn" id="bmicros">Microciclos</button>${podeSessoes() ? '<button class="btn" id="bimport">Importar planos de treino</button><button class="btn pri" id="bnova">+ Sessão</button>' : ''}`) + `
   <div class="weekbar">
     <button class="btn sm" id="bprev">◀</button><b>${fmt(ini)} a ${fmt(fim)}</b><button class="btn sm" id="bnext">▶</button>
-    <button class="btn sm" id="bhoje">Semana atual</button>
+    <button class="btn sm" id="bhoje">Semana atual</button><span class="ind-tabs ag-vis"><button class="on">Semana</button><button data-cv="mes">Mês</button></span>
     ${micro ? `<span class="micro">${esc(micro.nome)} · ${esc(micro.fase)}${micro.objetivo ? ' · ' + esc(micro.objetivo) : ''}</span>` : ''}
-  </div>
+  </div>${agLegenda()}
   <div class="week">${dias.map((d, i) => {
-    const ss = S.sessoes.filter(s => s.data === d).sort(ordSes);
-    return `<div class="day${d === h ? ' today' : ''}"><h3>${DIAS[i]} <em>${fmt(d)}</em></h3>
-      ${ss.map(s => { const ex = exDe(s.id); return `<div class="ses" data-ses="${s.id}"><div class="tt"><span>${esc(horaTxt(s))}</span><span class="badge t-${esc(s.tipo)}">${esc(s.tipo)}</span></div><div class="ti">${esc(s.titulo || (s.adversario ? 'x ' + s.adversario : '') || (ex[0] ? ex.map(e => e.nome).join(' · ') : s.objetivo || ''))}</div>${ex.length || s.video_url ? `<div class="sesmeta">${ex.length ? ex.length + ' exercício' + (ex.length > 1 ? 's' : '') : ''}${ex.length && s.video_url ? ' · ' : ''}${s.video_url ? 'vídeo' : ''}</div>` : ''}</div>`; }).join('')}
+    const ss = S.sessoes.filter(s => s.data === d).sort(ordSes), c = catDia(d), bf = c === 'folga' ? blocoFolga(d) : null;
+    if (bf) return `<div class="day ag-day ag-c-folga${d === h ? ' today' : ''}"><h3>${DIAS[i]} <em>${fmt(d)}</em></h3>
+      <div class="ag-folga" data-ses="${ss[0].id}"><b>FOLGA</b>${bf.n > 1 ? `<span>dia ${Math.round((parse(d) - parse(bf.ini)) / 864e5) + 1} de ${bf.n} · ${fmt(bf.ini)} a ${fmt(bf.fim)}</span>` : ''}${bf.volta && d === bf.fim ? `<span>volta: ${esc(diaSem(bf.volta).toLowerCase())} ${fmt(bf.volta)}</span>` : ''}</div></div>`;
+    return `<div class="day ag-day${c ? ' ag-c-' + c : ''}${d === h ? ' today' : ''}"><h3>${DIAS[i]} <em>${c === 'dois' ? '<span class="ag-mt">Manhã + Tarde</span> ' : ''}${fmt(d)}</em></h3>
+      ${ss.map(s => { const ex = exDe(s.id); if (JOGO_T.includes(s.tipo)) return `<div class="ses ag-ses-jogo" data-ses="${s.id}"><div class="tt"><span>${s.hora ? esc(horaTxt(s)) : 'horário a definir'}</span><span class="badge t-${esc(s.tipo)}">${esc(s.tipo)}</span></div><div class="ag-adv">x ${esc(jogoNome(s))}</div>${s.local ? `<div class="sesmeta">📍 ${esc(s.local)}</div>` : ''}</div>`;
+        return `<div class="ses" data-ses="${s.id}"><div class="tt"><span>${esc(horaTxt(s))}</span><span class="badge t-${esc(s.tipo)}">${esc(s.tipo)}</span></div><div class="ti">${esc(s.titulo || (s.adversario ? 'x ' + s.adversario : '') || (ex[0] ? ex.map(e => e.nome).join(' · ') : s.objetivo || ''))}</div>${ex.length || s.video_url ? `<div class="sesmeta">${ex.length ? ex.length + ' exercício' + (ex.length > 1 ? 's' : '') : ''}${ex.length && s.video_url ? ' · ' : ''}${s.video_url ? 'vídeo' : ''}</div>` : ''}</div>`; }).join('')}
       ${podeSessoes() ? `<button class="addses" data-add="${d}">+ adicionar</button>` : ''}</div>`;
   }).join('')}</div>`;
   $('#bprev').onclick = () => { S.semana = addDays(S.semana, -7); pCalendario(); };
   $('#bnext').onclick = () => { S.semana = addDays(S.semana, 7); pCalendario(); };
   $('#bhoje').onclick = () => { S.semana = segunda(hoje()); pCalendario(); };
+  document.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { S.calVis = b.dataset.cv; S.mes = S.semana.slice(0, 7); pCalendario(); });
   $('#bmicros').onclick = verMicros;
   if ($('#bimport')) $('#bimport').onclick = () => escolherPlanos(null);
   if ($('#bnova')) $('#bnova').onclick = () => formSessao({ data: ini < h && fim >= h ? h : ini });
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => formSessao({ data: b.dataset.add }));
   document.querySelectorAll('[data-ses]').forEach(el => el.onclick = () => verSessao(+el.dataset.ses));
+}
+
+// visão do mês, no formato da programação da comissão: um quadradinho por dia, com a cor da categoria
+function pCalMes() {
+  if (!S.mes) S.mes = S.semana.slice(0, 7);
+  const [y, m] = S.mes.split('-').map(Number), d1 = `${S.mes}-01`, ult = ymd(new Date(y, m, 0, 12)), h = hoje();
+  const ini = segunda(d1), fim = addDays(segunda(ult), 6), dias = []; for (let d = ini; d <= fim; d = addDays(d, 1)) dias.push(d);
+  const nome = parse(d1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase());
+  const doMes = dias.filter(d => d.slice(0, 7) === S.mes), cont = k => doMes.filter(d => catDia(d) === k).length;
+  const cel = d => { const c = catDia(d), ss = sesDia(d), j = ss.find(s => JOGO_T.includes(s.tipo)), fora = d.slice(0, 7) !== S.mes;
+    const txt = c === 'jogo' ? `<b>x ${esc(jogoNome(j))}</b><small>${j.hora ? esc(horaTxt(j)) : 'horário a definir'}${j.local ? ' · ' + esc(j.local) : ''}</small>`
+      : c === 'folga' ? '<b>FOLGA</b>' : c === 'dois' ? '<b>2 períodos</b><small>manhã e tarde</small>'
+      : c === 'um' ? `<b>${esc(ss[0].titulo || ss[0].tipo)}</b><small>${esc(horaTxt(ss[0]))}</small>` : '';
+    return `<div class="ag-m ag-c-${c || 'vazio'}${fora ? ' fora' : ''}${d === h ? ' hoje' : ''}" data-dia="${d}"><span class="ag-mn">${+d.slice(8)}</span>${txt}</div>`; };
+  $('#main').innerHTML = topo('CINQ · Organização de treino', 'Calendário', 'Semanas, sessões e planejamento',
+    `<button class="btn" id="bmicros">Microciclos</button>${podeSessoes() ? '<button class="btn pri" id="bnova">+ Sessão</button>' : ''}`) + `
+  <div class="weekbar"><button class="btn sm" id="mprev">◀</button><b>${esc(nome)}</b><button class="btn sm" id="mnext">▶</button><button class="btn sm" id="mhoje">Mês atual</button>
+    <span class="ind-tabs ag-vis"><button data-cv="semana">Semana</button><button class="on">Mês</button></span>
+    <span class="m">${cont('um') + cont('dois')} dias de treino · ${cont('jogo')} jogo${cont('jogo') === 1 ? '' : 's'} · ${cont('folga')} folga${cont('folga') === 1 ? '' : 's'}</span></div>
+  ${agLegenda()}
+  <div class="ag-mes">${DIAS.map(x => `<div class="ag-mh">${x}</div>`).join('')}${dias.map(cel).join('')}</div>
+  <p class="m">Clique no dia para abrir a semana.</p>`;
+  const mv = k => { const dt = new Date(y, m - 1 + k, 1, 12); S.mes = ymd(dt).slice(0, 7); pCalendario(); };
+  $('#mprev').onclick = () => mv(-1); $('#mnext').onclick = () => mv(1); $('#mhoje').onclick = () => { S.mes = hoje().slice(0, 7); pCalendario(); };
+  document.querySelectorAll('[data-cv]').forEach(b => b.onclick = () => { S.calVis = 'semana'; pCalendario(); });
+  document.querySelectorAll('[data-dia]').forEach(el => el.onclick = () => { S.semana = segunda(el.dataset.dia); S.calVis = 'semana'; pCalendario(); });
+  $('#bmicros').onclick = verMicros;
+  if ($('#bnova')) $('#bnova').onclick = () => formSessao({ data: h.slice(0, 7) === S.mes ? h : d1 });
 }
 
 function verSessao(id, foco) {

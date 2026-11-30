@@ -219,7 +219,7 @@ async function exportarCiclo(id, tipo) {
 /* ---------- Encaixe nas telas existentes ---------- */
 const _pCalendarioBase = pCalendario;
 pCalendario = function () {
-  _pCalendarioBase();
+  _pCalendarioBase(); if (S.calVis === 'mes') return;
   const ini = S.semana, fim = addDays(ini, 6);
   const cs = calcularCiclos().filter(c => c.fim >= ini && c.ini <= fim);
   const box = document.createElement('div'); box.className = 'ciclos';
