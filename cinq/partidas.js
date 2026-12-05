@@ -123,7 +123,7 @@ async function ptAbrir(sid) {
       <div class="pt-hg">${A[1] ?? '–'}<i>×</i>${B[1] ?? '–'}${ht ? `<small>1º tempo ${ht}</small>` : ''}</div>
       <div class="pt-ht">${ptEsc(B[0], 64)}<b>${esc(B[0])}</b><small>${gols(qB)}</small></div></div>
     <div class="pt-hf">${esc(DIA_LONGO[parse(s.data).getDay()])}, ${dataBR(s.data)} · ${esc(ptHora(s))}${s.local ? ' · 📍 ' + esc(s.local) : ''} · ${esc(p.mando)}${p.r?.arbitro ? ' · árbitro: ' + esc(p.r.arbitro) : ''}${p.r?.sistema ? ' · sistema ' + esc(p.r.sistema) : ''}</div></div>`;
-  const acoes = `<button class="btn" id="ptvolta">◀ Jogos</button><button class="btn" id="ptpdf">Relatório da partida (PDF)</button>${pode ? '<button class="btn" id="ptedit">Editar jogo</button>' : ''}`;
+  const acoes = `<button class="btn" id="ptvolta">◀ Jogos</button><button class="btn" id="ptpdf">Relatório da partida (PDF)</button>${pode ? '<button class="btn" id="ptedit">Editar jogo</button>' : ''}${podeSessoes() ? '<button class="btn" id="ptses" title="Abre a sessão do Calendário: mudar tipo, data ou excluir o jogo">Sessão no calendário</button>' : ''}`;
   const abas = [['resumo', 'Resumo'], ['escalacao', 'Escalação e minutos'], ['scout', 'Scout'], ['fisico', 'Físico e saúde'], ['prejogo', 'Pré-jogo e vídeo']];
   $('#main').innerHTML = topo('Desfrutar', ptPlacarTxt(p), `${dataBR(s.data)} · ${p.comp}`, acoes) + cab +
     `<div class="pt-bot">${pode || p.r?.pj_jogo_id ? `<button class="btn pri" id="ptscout">📊 Scout${p.r?.pj_jogo_id ? '' : ' (criar)'}</button>` : ''}${pode || p.r?.lt_jogo_id ? `<button class="btn" id="ptlive">🔴 Ao vivo${p.r?.lt_jogo_id ? '' : ' (criar)'}</button>` : ''}
@@ -135,6 +135,7 @@ async function ptAbrir(sid) {
   if ($('#ptscout')) $('#ptscout').onclick = () => ptScout(p);
   if ($('#ptlive')) $('#ptlive').onclick = () => ptLive(p);
   if ($('#ptedit')) $('#ptedit').onclick = () => ptFormJogo(p);
+  if ($('#ptses')) $('#ptses').onclick = () => formSessao(s);
   if ($('#ptesc')) $('#ptesc').onclick = () => ptFormEscalacao(p);
   if ($('#ptev')) $('#ptev').onclick = () => ptFormEvento(p, null);
   ptCorpo(p);
@@ -301,8 +302,13 @@ function ptFormJogo(p) {
     <div class="lt-escs"><div class="f"><span>Escudo do QFC</span><div class="row"><div class="lt-escf" id="pfenp">${ptEsc('QFC', 48)}</div><input type="file" accept="image/*" id="pfen"></div></div>
       <div class="f"><span>Escudo do adversário</span><div class="row"><div class="lt-escf" id="pfeap">${ptEsc(p.adv, 48)}</div><input type="file" accept="image/*" id="pfea"></div></div></div>
     <label class="f"><span>Comentário pós-jogo</span><textarea class="in" id="pfo" rows="3">${esc(r.obs || '')}</textarea></label>
-    <div class="mfoot"><span class="m">Data, horário, local e adversário também mudam no Calendário.</span><div class="row"><button class="btn" id="ptx">Cancelar</button><button class="btn pri" id="pts">Salvar</button></div></div>`, true);
+    <div class="mfoot">${podeSessoes() ? '<button class="btn dan" id="ptdel">Excluir jogo</button>' : '<span></span>'}<div class="row"><button class="btn" id="ptx">Cancelar</button><button class="btn pri" id="pts">Salvar</button></div></div>`, true);
   $('#ptx').onclick = fechar;
+  if ($('#ptdel')) $('#ptdel').onclick = async () => {
+    if (!confirm(`Excluir o jogo ${ptPlacarTxt(p)} de ${dataBR(s.data)}?\n\nSai do Calendário e do Desfrutar, junto com escalação, gols e cartões lançados. O scout do Pós-jogo, o Live Tagging e o GPS da Fisiologia não são apagados. Não dá para desfazer.`)) return;
+    const { error } = await sb.from('sessoes').delete().eq('id', s.id); if (error) return toast(erroAmigavel(error), true);
+    S.sessoes = S.sessoes.filter(x => x.id !== s.id); if (p.r) { S.pt.rows = S.pt.rows.filter(x => x.id !== p.r.id); S.pt.at = S.pt.at.filter(x => x.partida_id !== p.r.id); S.pt.ev = S.pt.ev.filter(x => x.partida_id !== p.r.id); }
+    fechar(); toast('Jogo excluído.'); S.pt.sel = null; pPartidas(); };
   [['#pfen', 'n'], ['#pfea', 'a']].forEach(([q, k]) => { $(q).onchange = async () => { const f = $(q).files[0]; if (!f) return; try { esc2[k] = await ltLerEscudo(f); $(q + 'p').innerHTML = `<img class="lt-esc" src="${esc2[k]}" style="width:48px;height:48px" alt="">`; } catch (e) { toast('Não consegui ler a imagem.', true); } }; });
   $('#pts').onclick = async () => {
     const n = q => $(q).value === '' ? null : +$(q).value, adv = $('#pfa').value.trim();
