@@ -466,13 +466,14 @@ function pCalMes() {
 function verSessao(id, foco) {
   const s = S.sessoes.find(x => x.id === id); if (!s) return;
   const micro = S.micros.find(m => m.id === s.microciclo_id), ex = exDe(id), pode = podeSessoes(), yt = ytId(s.video_url);
+  const extras = (Array.isArray(s.videos) ? s.videos : []).filter(v => ytId(v.url)), vids = yt ? [{ url: s.video_url, rotulo: '' }, ...extras] : [];
   const total = ex.reduce((a, e) => a + (e.duracao_min || 0), 0), jog = Math.max(0, ...ex.map(e => e.jogadores || 0));
   const campo = (k, v) => v ? `<div class="k">${k}</div><p class="pre">${esc(v)}</p>` : '';
   modal(`<div class="sh"><div><div class="eyebrow">${esc(s.tipo)}${micro ? ' · ' + esc(micro.nome) : ''}</div><h2>${esc(fmtLong(s.data)).replace(/^./, c => c.toUpperCase())} · ${esc(horaTxt(s))}${s.local ? ' · ' + esc(s.local) : ''}</h2>
     ${s.titulo || s.adversario ? `<p class="m" style="margin:0">${esc(s.titulo || '')}${s.adversario ? ' x ' + esc(s.adversario) : ''}</p>` : ''}</div>
     <div class="row">${pode ? '<button class="btn sm" id="sedit">Editar sessão</button>' : ''}<button class="btn sm" id="sfechar">Fechar</button></div></div>
   ${micro?.objetivo ? `<div class="note"><b>Objetivo da semana:</b> ${esc(micro.objetivo)}</div>` : ''}
-  <div class="panel video">${yt ? `<div class="yt"><iframe id="ytf" src="https://www.youtube-nocookie.com/embed/${yt}" title="Vídeo do treino" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div><div class="row" style="margin-top:8px"><a class="btn sm" href="${esc(s.video_url)}" target="_blank" rel="noopener">Abrir no YouTube ↗</a>${pode ? '<button class="btn sm" id="svid">Trocar vídeo</button>' : ''}</div>`
+  <div class="panel video">${yt ? `<div class="yt"><iframe id="ytf" src="https://www.youtube-nocookie.com/embed/${yt}" title="Vídeo do treino" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>${vids.length > 1 || pode ? `<div class="vtabs">${vids.map((v, i) => `<span class="vtab${i ? '' : ' on'}" data-vi="${i}"><button type="button">${esc(v.rotulo || (i ? 'Vídeo ' + (i + 1) : 'Vídeo principal'))}</button>${pode && i ? `<button type="button" class="vx" data-vrm="${i - 1}" title="Tirar este vídeo">✕</button>` : ''}</span>`).join('')}${pode ? '<button type="button" class="btn sm" id="svid2">+ Outro vídeo</button>' : ''}</div>` : ''}<div class="row" style="margin-top:8px"><a class="btn sm" id="svlink" href="${esc(s.video_url)}" target="_blank" rel="noopener">Abrir no YouTube ↗</a>${pode ? '<button class="btn sm" id="svid">Trocar vídeo principal</button>' : ''}</div>`
     : `<div class="vazio-video"><b>Vídeo do treino</b><span>${pode ? 'Depois de gravar, suba no YouTube como <b>Não listado</b> e cole o link aqui.' : 'O vídeo ainda não foi adicionado.'}</span>${pode ? '<button class="btn sm pri" id="svid">Adicionar link do vídeo</button>' : ''}</div>`}</div>
   ${ex.length ? `<div class="panel"><h2>Resumo do treino</h2>
     <div class="metric-grid"><div><b>${ex.length}</b><span>Exercícios</span></div><div><b>${total ? total + "'" : '—'}</b><span>Tempo planejado</span></div><div><b>${jog || '—'}</b><span>Jogadores (máx.)</span></div><div><b>${esc(ex[0].periodo || '—')}</b><span>Período</span></div></div>
@@ -488,10 +489,23 @@ function verSessao(id, foco) {
     const u = prompt('Cole o link do vídeo no YouTube (de preferência "Não listado"):', s.video_url || '');
     if (u === null) return;
     if (u && !ytId(u)) return toast('Não reconheci esse link do YouTube.', true);
-    const { data, error } = await sb.from('sessoes').update({ video_url: u || null }).eq('id', s.id).select().single();
+    // sem o principal, o primeiro dos outros vídeos passa a ser o principal
+    const upd = !u && extras.length ? { video_url: extras[0].url, videos: extras.slice(1) } : { video_url: u || null };
+    const { data, error } = await sb.from('sessoes').update(upd).eq('id', s.id).select().single();
     if (error) return toast(erroAmigavel(error), true);
-    S.sessoes = S.sessoes.map(x => x.id === data.id ? data : x); toast(u ? 'Vídeo adicionado.' : 'Vídeo removido.'); verSessao(id);
+    S.sessoes = S.sessoes.map(x => x.id === data.id ? data : x); toast(u ? 'Vídeo salvo.' : 'Vídeo removido.'); verSessao(id);
   };
+  // vários vídeos: abas para trocar o que toca, + Outro vídeo e ✕ para tirar
+  const vplay = (i, start) => { const v = vids[i], f = $('#ytf'); if (!v || !f) return; f.src = `https://www.youtube-nocookie.com/embed/${ytId(v.url)}${start != null ? `?start=${start}&autoplay=1` : ''}`;
+    document.querySelectorAll('.vtab').forEach(t => t.classList.toggle('on', +t.dataset.vi === i)); if ($('#svlink')) $('#svlink').href = v.url; };
+  document.querySelectorAll('.vtab > button:not(.vx)').forEach(b => b.onclick = () => vplay(+b.parentNode.dataset.vi));
+  const salvaExtras = async (lista, msg) => { const { data, error } = await sb.from('sessoes').update({ videos: lista }).eq('id', s.id).select().single();
+    if (error) return toast(erroAmigavel(error), true); S.sessoes = S.sessoes.map(x => x.id === data.id ? data : x); toast(msg); verSessao(id); };
+  if ($('#svid2')) $('#svid2').onclick = async () => {
+    const u = prompt('Link do outro vídeo no YouTube:'); if (!u) return; if (!ytId(u)) return toast('Não reconheci esse link do YouTube.', true);
+    const r = prompt('Nome do vídeo (ex.: Câmera 2, Atividade 3, Drone):', `Vídeo ${vids.length + 1}`); if (r === null) return;
+    salvaExtras([...extras, { url: u.trim(), rotulo: r.trim() || null }], 'Vídeo adicionado.'); };
+  document.querySelectorAll('[data-vrm]').forEach(b => b.onclick = () => { const i = +b.dataset.vrm; if (!confirm(`Tirar “${extras[i].rotulo || 'este vídeo'}” da sessão?`)) return; salvaExtras(extras.filter((_, k) => k !== i), 'Vídeo removido.'); });
   if ($('#splanos')) $('#splanos').onclick = () => escolherPlanos(s);
   if ($('#sexman')) $('#sexman').onclick = () => formExercicio({ sessao_id: s.id, nome: '', periodo: ex[0]?.periodo || null });
   urlsAssinadas(ex.flatMap(e => [e.img_path, e.pdf_path])).then(u => {
@@ -505,7 +519,7 @@ function verSessao(id, foco) {
     if (act === 'desc') { const d = $(`#desc${ex1.id}`); d.hidden = !d.hidden; b.textContent = d.hidden ? 'Descrição completa' : 'Ocultar descrição'; }
     if (act === 'pdf') { if (!b.getAttribute('href') || b.getAttribute('href') === '#') { e.preventDefault(); toast('O PDF ainda está carregando, tente de novo.'); } return; }
     if (act === 'img') { if (b.src) abrirDesenho(b.src, ex1.nome); else toast('O desenho ainda está carregando.'); return; }
-    if (act === 'play') { const f = $('#ytf'); if (f) { f.src = `https://www.youtube-nocookie.com/embed/${yt}?start=${segs(ex1.video_inicio) || 0}&autoplay=1`; $('#modal').scrollTop = 0; } }
+    if (act === 'play') { if ($('#ytf')) { vplay(0, segs(ex1.video_inicio) || 0); $('#modal').scrollTop = 0; } }
     if (act === 'edit') formExercicio(ex1);
     if (act === 'up' || act === 'down') {
       const lst = exDe(id), k = lst.findIndex(x => x.id === ex1.id), o = lst[act === 'up' ? k - 1 : k + 1]; if (!o) return;
