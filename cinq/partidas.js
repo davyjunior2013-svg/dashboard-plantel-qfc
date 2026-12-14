@@ -27,7 +27,7 @@ function ptP(s) {
   const dur = r?.duracao_min || 90, h = hoje();
   const res = gn == null || ga == null ? null : gn > ga ? 'V' : gn < ga ? 'D' : 'E';
   const status = s.data > h ? 'proximo' : s.data === h && res == null ? 'hoje' : res ? 'realizado' : 'sem';
-  return { s, r, at, ev, gn, ga, res, mando, comp, dur, status, adv: jogoNome(s), num: ptNumero(s) };
+  return { s, r, at, ev, gn, ga, res, mando, comp, dur, status, adv: jogoNome(s), num: ptNumero(s) || r?.rodada || '' };
 }
 const ptNumero = s => { const m = String(s.titulo || '').match(/(Amistoso|Jogo|Rodada)\s*(\d+)/i); return m ? `${m[1]} ${m[2]}` : ''; };
 const ptLista = () => ptSess().map(ptP).filter(p => !S.pt.comp || p.comp === S.pt.comp);
@@ -118,7 +118,7 @@ async function ptAbrir(sid) {
   const [qA, qB] = p.mando === 'Fora' ? ['ADV', 'QFC'] : ['QFC', 'ADV'];
   const ht = p.r?.gols_nos_1t != null && p.r?.gols_adv_1t != null ? (p.mando === 'Fora' ? `${p.r.gols_adv_1t} × ${p.r.gols_nos_1t}` : `${p.r.gols_nos_1t} × ${p.r.gols_adv_1t}`) : '';
   const stTxt = { proximo: 'Próximo jogo', hoje: 'Hoje', realizado: 'Encerrado', sem: 'Resultado não lançado' }[p.status];
-  const cab = `<div class="pt-head"><div class="pt-hi">${[p.comp, p.num, p.r?.rodada].filter(Boolean).map(esc).join(' · ')}<span class="pt-st pt-st-${p.status}">${stTxt}</span></div>
+  const cab = `<div class="pt-head"><div class="pt-hi">${[...new Set([p.comp, p.num, p.r?.rodada].filter(Boolean))].map(esc).join(' · ')}<span class="pt-st pt-st-${p.status}">${stTxt}</span></div>
     <div class="pt-hp"><div class="pt-ht">${ptEsc(A[0], 64)}<b>${esc(A[0])}</b><small>${gols(qA)}</small></div>
       <div class="pt-hg">${A[1] ?? '–'}<i>×</i>${B[1] ?? '–'}${ht ? `<small>1º tempo ${ht}</small>` : ''}</div>
       <div class="pt-ht">${ptEsc(B[0], 64)}<b>${esc(B[0])}</b><small>${gols(qB)}</small></div></div>
@@ -188,7 +188,7 @@ function ptResumoHTML(p, X) {
   let fis = '';
   if (X.gps?.rs.length) { const r = X.gps.rs, top = [...r].sort((a, b) => (+b.vmax || 0) - (+a.vmax || 0))[0];
     fis = `<div class="panel"><h2>Físico <small class="m">GPS · média dos atletas</small></h2><div class="pt-kg">${k('Distância', ptN(ptMed(r, 'dist')) + ' m')}${k('Alta intensidade', ptN(ptMed(r, 'ai')) + ' m', '19,8–25,2 km/h')}${k('Sprints', ptN(ptMed(r, 'n_sprints'), 1), 'por atleta')}${k('Vel. máxima', ptN(top?.vmax, 1) + ' km/h', top ? esc(top.atleta_id ? ptNomeAt(top.atleta_id) : top.nome_origem) : '')}</div></div>`; }
-  const info = [['Competição', p.comp], ['Jogo', p.num], ['Rodada', p.r?.rodada], ['Mando', p.mando], ['Local', p.s.local], ['Horário', ptHora(p.s)], ['Árbitro', p.r?.arbitro], ['Sistema', p.r?.sistema], ['Duração', p.dur + ' min'], ['Relacionados', p.at.length ? `${p.at.length} (${tit} titulares)` : '']].filter(x => x[1]);
+  const info = [['Competição', p.comp], ['Jogo', p.num !== p.r?.rodada ? p.num : ''], ['Rodada', p.r?.rodada], ['Mando', p.mando], ['Local', p.s.local], ['Horário', ptHora(p.s)], ['Árbitro', p.r?.arbitro], ['Sistema', p.r?.sistema], ['Duração', p.dur + ' min'], ['Relacionados', p.at.length ? `${p.at.length} (${tit} titulares)` : '']].filter(x => x[1]);
   return `<div class="pt-g2"><div>${ptLinhaTempo(p) || `<div class="panel empty">${p.status === 'proximo' ? 'O jogo ainda não aconteceu.' : 'Sem gols e cartões lançados.'}${podePT() && p.status !== 'proximo' ? ' Use “+ Gol / cartão”.' : ''}</div>`}${scout}${fis}
       ${p.r?.obs ? `<div class="panel"><h2>Comentário pós-jogo</h2><p class="pre">${esc(p.r.obs)}</p></div>` : ''}</div>
     <div><div class="panel"><h2>Ficha do jogo</h2><dl class="pt-dl">${info.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div>
