@@ -105,12 +105,13 @@ function compTabelaHTML(L, imp) {
 }
 
 /* ---------- lançar / editar uma atividade ---------- */
+const cpNz = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function compForm(x) {
   const pode = podeComp(), novo = !x, d0 = x?.data || (() => { const P = compPer(); return P.ini <= hoje() && hoje() <= P.fim ? hoje() : P.ini; })();
   const R = {}; if (x) S.comp.res.filter(r => r.atividade_id === x.id).forEach(r => { R[r.atleta_id] = r.res; });
   const ats = S.atletas.filter(a => a.ativo && a.status !== 'Inativo' || R[a.id]).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
   const exs = data => S.sessoes.filter(s => s.data === data).flatMap(s => exDe(s.id).map(e => [e.nome, `${horaTxt(s)} · ${e.ordem}. ${e.nome}`]));
-  const linha = a => `<div class="cp-l" data-cpa="${a.id}">${compFt(a)}<b>${esc(a.nome)}</b><span class="cp-seg">${COMP_RES.map(([k, l]) => `<button type="button" data-k="${k}" class="${R[a.id] === k ? 'on ' + k : ''}"${pode ? '' : ' disabled'}>${l}</button>`).join('')}</span></div>`;
+  const linha = a => `<div class="cp-l" data-cpa="${a.id}" data-q="${esc(cpNz(a.nome + ' ' + (a.apelido || '')))}">${compFt(a)}<b>${esc(a.nome)}</b><span class="cp-seg">${COMP_RES.map(([k, l]) => `<button type="button" data-k="${k}" class="${R[a.id] === k ? 'on ' + k : ''}"${pode ? '' : ' disabled'}>${l}</button>`).join('')}</span></div>`;
   const nAt = A => A.filter(y => y.data === d0).length;
   modal(`<h2>${novo ? 'Nova atividade' : esc(x.nome)}</h2>
     <div class="gol-f3"><label class="f"><span>Data</span><input type="date" class="in" id="cpd" value="${esc(d0)}"${pode ? '' : ' disabled'}></label>
@@ -119,16 +120,23 @@ function compForm(x) {
       <label class="f"><span>Vitória vale <small class="m">pontos (padrão ${COMP_PTS.V}; 0 = não vale, fica fora da tabela)</small></span><input type="number" min="0" max="10" class="in" id="cppv" value="${compPV(x)}"${pode ? '' : ' disabled'}></label></div>
     ${pode ? `<div class="cp-bulk"><span class="m">Clique no resultado de cada atleta (clicar de novo desmarca = não participou).</span><button type="button" class="btn sm" id="cpallE">Todos empataram</button><button type="button" class="btn sm" id="cplimpa">Limpar</button></div>` : ''}
     <div class="cp-cont" id="cpcont"></div>
+    <div class="cp-busca"><input class="in" id="cpq" type="search" placeholder="🔎 Filtrar por nome…" autocomplete="off"><label><input type="checkbox" id="cpsem"> Só sem marcação</label><span class="m" id="cpqn"></span></div>
     <div class="cp-ls">${ats.map(linha).join('')}</div>
     <div class="mfoot">${!novo && pode ? '<button class="btn dan" id="cpdel">Excluir atividade</button>' : '<span></span>'}<div class="row"><button class="btn" id="cpx">${pode ? 'Cancelar' : 'Fechar'}</button>${pode ? '<button class="btn pri" id="cps">Salvar</button>' : ''}</div></div>`, true);
   const conta = () => { const v = Object.values(R); $('#cpcont').innerHTML = `<i class="v">${v.filter(k => k === 'V').length} venceram</i><i class="e">${v.filter(k => k === 'E').length} empataram</i><i class="d">${v.filter(k => k === 'D').length} perderam</i>`; };
   const pinta = id => document.querySelectorAll(`[data-cpa="${id}"] [data-k]`).forEach(b => { b.className = R[id] === b.dataset.k ? 'on ' + b.dataset.k : ''; });
+  const filtra = () => { const q = cpNz($('#cpq').value).trim(), sem = $('#cpsem').checked; let n = 0;
+    document.querySelectorAll('.cp-l').forEach(l => { const ok = (!q || l.dataset.q.includes(q)) && (!sem || !R[+l.dataset.cpa]); l.style.display = ok ? '' : 'none'; if (ok) n++; });
+    $('#cpqn').textContent = q || sem ? `${n} de ${ats.length}` : ''; };
+  $('#cpq').oninput = filtra; $('#cpsem').onchange = filtra;
+  $('#cpq').onkeydown = e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ''; filtra(); } };
   conta();
   $('#cpx').onclick = fechar;
   if (!pode) return;
-  document.querySelectorAll('.cp-l').forEach(l => l.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const id = +l.dataset.cpa, k = b.dataset.k; if (R[id] === k) delete R[id]; else R[id] = k; pinta(id); conta(); }));
-  $('#cpallE').onclick = () => { ats.forEach(a => { R[a.id] = 'E'; pinta(a.id); }); conta(); };
-  $('#cplimpa').onclick = () => { Object.keys(R).forEach(k => { delete R[k]; pinta(+k); }); conta(); };
+  document.querySelectorAll('.cp-l').forEach(l => l.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const id = +l.dataset.cpa, k = b.dataset.k; if (R[id] === k) delete R[id]; else R[id] = k; pinta(id); conta();
+    if ($('#cpq').value) { $('#cpq').value = ''; filtra(); $('#cpq').focus(); } else if ($('#cpsem').checked) filtra(); }));
+  $('#cpallE').onclick = () => { ats.forEach(a => { R[a.id] = 'E'; pinta(a.id); }); conta(); filtra(); };
+  $('#cplimpa').onclick = () => { Object.keys(R).forEach(k => { delete R[k]; pinta(+k); }); conta(); filtra(); };
   $('#cpex').onchange = e => { if (e.target.value) $('#cpn').value = e.target.value; };
   $('#cpd').onchange = e => { $('#cpex').innerHTML = opts(exs(e.target.value), '', '—'); };
   if ($('#cpdel')) $('#cpdel').onclick = async () => { if (!confirm(`Excluir “${x.nome}” de ${dataBR(x.data)} e os resultados dela?`)) return;
